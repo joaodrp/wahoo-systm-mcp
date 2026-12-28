@@ -102,7 +102,7 @@ exclude_lines = [
 commit_message = "chore(release): {version}"
 version_toml = ["pyproject.toml:project.version"]
 version_variables = ["manifest.json:version"]
-build_command = "uv lock --upgrade-package wahoo-systm-mcp"
+build_command = "uv lock --upgrade-package wahoo-systm-mcp && git add uv.lock"
 
 [dependency-groups]
 dev = [
