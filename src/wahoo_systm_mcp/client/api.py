@@ -235,7 +235,7 @@ def _validate_graphql_response(result: object) -> JSONObject:
 
     data_value = d.get("data")
     if isinstance(data_value, dict):
-        return cast("JSONObject", data_value)
+        return data_value
     return {}
 
 
