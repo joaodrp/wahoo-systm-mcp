@@ -3,6 +3,18 @@ name: Release
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_level:
+        description: "Force a release bump level (leave empty for automatic conventional commit detection)"
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - patch
+          - minor
+          - major
 
 jobs:
   ci:
@@ -24,13 +36,20 @@ jobs:
           node-version: "20"
       - name: Install dependencies
         run: uv sync --all-extras
-      - name: Build
-        run: uv build
       - name: Python Semantic Release
         id: release
-        uses: python-semantic-release/python-semantic-release@v10
-        with:
-          github_token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          args=()
+          if [ -n "${{ inputs.force_level }}" ]; then
+            args+=("--${{ inputs.force_level }}")
+          fi
+          uvx --from "python-semantic-release>=10,<11" semantic-release version "${args[@]}"
+      - name: Build
+        run: uv build
       - name: Pack MCPB
         if: steps.release.outputs.released == 'true'
         run: |
