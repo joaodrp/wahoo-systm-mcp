@@ -65,7 +65,7 @@ async def get_workouts(
         limit=limit,
     )
 
-    workouts = await client.get_workout_library(filters if filters else None)
+    workouts = await client.get_workout_library(filters or None)
     output = [LibraryContentOut.model_validate(w.model_dump()) for w in workouts]
     return WorkoutsResultOut(total=len(output), workouts=output)
 
@@ -123,7 +123,7 @@ async def get_cycling_workouts(
         limit=limit,
     )
 
-    workouts = await client.get_cycling_workouts(filters if filters else None)
+    workouts = await client.get_cycling_workouts(filters or None)
     output = [LibraryContentOut.model_validate(w.model_dump()) for w in workouts]
     return WorkoutsResultOut(total=len(output), workouts=output)
 

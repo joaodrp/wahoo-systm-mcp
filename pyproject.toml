@@ -47,13 +47,14 @@ ignore = [
     "D203",    # blank line before class - conflicts with D211
     "D213",    # multi-line summary second line - conflicts with D212
     "COM812",  # trailing comma - conflicts with formatter
+    "CPY001",  # missing copyright notice - project does not use file headers
     "ISC001",  # implicit string concat - conflicts with formatter
 ]
 
 [tool.ruff.lint.per-file-ignores]
 "src/**/__main__.py" = ["T201"]    # print allowed in CLI entry
 "src/**/main.py" = ["T201"]        # print allowed in CLI entry
-"src/**/tools/*.py" = ["PLR0913", "D417"]  # MCP tools: many params, ctx is framework-injected
+"src/**/tools/*.py" = ["PLR0913", "PLR0917", "D417"]  # MCP tools: many params, ctx is framework-injected
 "tests/**" = [
     "S101",    # assert allowed in tests
     "S105",    # hardcoded passwords in test fixtures

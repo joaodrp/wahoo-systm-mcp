@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 from wahoo_systm_mcp.client import WahooClient
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import AsyncGenerator
 
     from fastmcp import Context, FastMCP
 
 
 @asynccontextmanager
-async def app_lifespan(_server: FastMCP) -> AsyncIterator[dict[str, WahooClient]]:
+async def app_lifespan(_server: FastMCP) -> AsyncGenerator[dict[str, WahooClient], None]:
     """Initialize shared resources for the server lifetime.
 
     Credentials are validated in entry points before the server starts.

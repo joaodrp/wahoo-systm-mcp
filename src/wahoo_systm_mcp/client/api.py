@@ -200,7 +200,7 @@ def _apply_sorting(content: list[LibraryContent], filters: FilterParams) -> list
         content.sort(key=lambda c: c.duration or 0, reverse=sort_desc)
     elif sort_by == "tss":
         content.sort(
-            key=lambda c: (c.metrics.tss if c.metrics and c.metrics.tss else 0),
+            key=lambda c: c.metrics.tss if c.metrics and c.metrics.tss else 0,
             reverse=sort_desc,
         )
 
@@ -235,7 +235,7 @@ def _validate_graphql_response(result: object) -> JSONObject:
 
     data_value = d.get("data")
     if isinstance(data_value, dict):
-        return cast("JSONObject", data_value)
+        return data_value
     return {}
 
 
