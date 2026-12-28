@@ -1,6 +1,6 @@
 [project]
 name = "wahoo-systm-mcp"
-version = "1.0.0"
+version = "1.0.1"
 description = "MCP server for Wahoo SYSTM workout platform"
 readme = "README.md"
 license = "MIT"
