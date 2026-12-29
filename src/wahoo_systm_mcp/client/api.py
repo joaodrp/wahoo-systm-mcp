@@ -73,6 +73,10 @@ HTTP_OK = 200
 # 4DP rating threshold for focus filtering
 FOUR_DP_RATING_THRESHOLD = 4
 
+# What a sign-in message contains (in any case) when the email or password is wrong. The status
+# can't tell: it is "GeneralError", which may cover other failures too.
+BAD_CREDENTIALS_MESSAGES = ("bad username/password", "invalid credentials")
+
 # =============================================================================
 # Exceptions
 # =============================================================================
@@ -381,8 +385,11 @@ class WahooClient:
         response = LoginResponse.model_validate(data)
 
         if response.login_user.status.lower() != "success":
-            msg = f"Authentication failed: {response.login_user.message or 'Unknown error'}"
-            raise InvalidCredentialsError(msg)
+            reason = response.login_user.message or "Unknown error"
+            msg = f"Authentication failed: {reason}"
+            if any(text in reason.lower() for text in BAD_CREDENTIALS_MESSAGES):
+                raise InvalidCredentialsError(msg)
+            raise AuthenticationError(msg)
 
         if not response.login_user.token:
             msg = "Authentication failed: no token in the response"

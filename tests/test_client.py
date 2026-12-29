@@ -165,7 +165,7 @@ class TestAuthentication:
         with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
             mock_post.return_value = mock_response(login_response)
 
-            with pytest.raises(AuthenticationError) as exc_info:
+            with pytest.raises(InvalidCredentialsError) as exc_info:
                 await client.authenticate("test@example.com", "wrong-password")
 
             assert "Invalid credentials" in str(exc_info.value)
@@ -188,6 +188,29 @@ class TestAuthentication:
             with pytest.raises(InvalidCredentialsError, match="Bad Username/Password"):
                 await client.authenticate("test@example.com", "wrong-password")
 
+            assert client._token is None
+
+    @pytest.mark.parametrize("message", ["Service temporarily unavailable", None])
+    async def test_authenticate_general_error(
+        self, client: WahooClient, message: str | None
+    ) -> None:
+        """Test a "GeneralError" that doesn't say the email or password is wrong."""
+        login_response = {
+            "loginUser": {
+                "status": "GeneralError",
+                "message": message,
+                "token": None,
+                "user": None,
+            }
+        }
+
+        with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = mock_response(login_response)
+
+            with pytest.raises(AuthenticationError, match=message or "Unknown error") as exc_info:
+                await client.authenticate("test@example.com", "password")
+
+            assert not isinstance(exc_info.value, InvalidCredentialsError)
             assert client._token is None
 
     async def test_authenticate_success_without_token(self, client: WahooClient) -> None:
