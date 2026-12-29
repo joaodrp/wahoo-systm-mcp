@@ -2,25 +2,28 @@
 
 from __future__ import annotations
 
-import logging
+import math
 from typing import Annotated, cast
 
-from pydantic import (
-    BaseModel,
-    BeforeValidator,
-    Field,
-    ValidationError,
-    ValidationInfo,
-    ValidatorFunctionWrapHandler,
-)
+from pydantic import BaseModel, BeforeValidator, Field
 from pydantic.functional_validators import field_validator
 
 from wahoo_systm_mcp.types import JSONValue
 
-logger = logging.getLogger(__name__)
+
+def _reject_non_number(value: object) -> object:
+    """Reject the values pydantic takes for numbers but SYSTM has no reason to send."""
+    if isinstance(value, bool):
+        msg = "a boolean is not a number"
+        raise ValueError(msg)  # noqa: TRY004 - pydantic lets a TypeError escape
+    if isinstance(value, float) and not math.isfinite(value):
+        msg = "number must be finite"
+        raise ValueError(msg)
+    return value
 
 
 def _round_fraction(value: object) -> object:
+    value = _reject_non_number(value)
     if isinstance(value, float):
         return round(value)
     return value
@@ -116,36 +119,7 @@ class EnhancedRiderProfile(RiderProfile):
 # =============================================================================
 
 
-class TolerantModel(BaseModel):
-    """Base for the calendar models: an optional field with an unexpected value reads as unset.
-
-    The SYSTM API is undocumented and what it returns differs between accounts, so the field
-    types here are only what has been seen so far. Validation is all or nothing, so without
-    this one mismatch in one field fails the whole calendar read for that user.
-    """
-
-    @field_validator("*", mode="wrap")
-    @classmethod
-    def drop_unexpected_value(
-        cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
-    ) -> object:
-        try:
-            return handler(value)
-        except ValidationError:
-            field = cls.model_fields.get(info.field_name or "")
-            if field is None or field.is_required():
-                raise
-            # The value itself may be the user's own text, so it stays out of the log
-            logger.warning(
-                "Ignoring %s.%s from SYSTM: unexpected %s value",
-                cls.__name__,
-                info.field_name,
-                type(value).__name__,
-            )
-            return field.get_default(call_default_factory=True)
-
-
-class WorkoutIntensity(TolerantModel):
+class WorkoutIntensity(BaseModel):
     """Workout intensity ratings across energy systems."""
 
     master: int | None = None
@@ -157,13 +131,13 @@ class WorkoutIntensity(TolerantModel):
     model_config = {"populate_by_name": True}
 
 
-class WorkoutProspectMetrics(TolerantModel):
+class WorkoutProspectMetrics(BaseModel):
     """Metrics attached to a workout prospect."""
 
     ratings: WorkoutRatings | None = None
 
 
-class TrainerSetting(TolerantModel):
+class TrainerSetting(BaseModel):
     """Trainer settings for a workout prospect."""
 
     mode: str | None = None
@@ -199,13 +173,13 @@ class WorkoutGraphTrigger(BaseModel):
     type: str
 
 
-class WorkoutProspect(TolerantModel):
+class WorkoutProspect(BaseModel):
     """Workout prospect in a calendar plan."""
 
     type: str
     name: str
     # Seen as null (a workout scheduled by hand) and as an integer (100)
-    compatibility: int | float | str | None = None
+    compatibility: Annotated[int | float | str | None, BeforeValidator(_reject_non_number)] = None
     description: str | None = None
     style: str | None = None
     intensity: WorkoutIntensity | None = None
@@ -228,7 +202,7 @@ class WorkoutProspect(TolerantModel):
     model_config = {"populate_by_name": True}
 
 
-class PlanInfo(TolerantModel):
+class PlanInfo(BaseModel):
     """Training plan metadata."""
 
     id: str
@@ -241,7 +215,7 @@ class PlanInfo(TolerantModel):
     type: str | None = None
 
 
-class PlanLinkData(TolerantModel):
+class PlanLinkData(BaseModel):
     """Linked activity data for a calendar item."""
 
     name: str | None = None
@@ -254,7 +228,7 @@ class PlanLinkData(TolerantModel):
     model_config = {"populate_by_name": True}
 
 
-class UserPlanItem(TolerantModel):
+class UserPlanItem(BaseModel):
     """A scheduled item in the user's training calendar."""
 
     day: int | None = None

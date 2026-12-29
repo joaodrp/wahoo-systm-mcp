@@ -1,6 +1,5 @@
 """Tests for Pydantic models."""
 
-import logging
 from typing import Any
 
 import pytest
@@ -27,9 +26,13 @@ from wahoo_systm_mcp.client.models import (
     SearchActivitiesResponse,
     UserPlanItem,
     WorkoutDetails,
+    WorkoutGraphTrigger,
     WorkoutIntensity,
     WorkoutProspect,
 )
+
+# Values pydantic would accept as numbers, or that round() can't handle
+NOT_NUMBERS = [True, False, float("nan"), float("inf"), float("-inf")]
 
 
 def planned_workout(compatibility: float | str | None = None) -> dict[str, Any]:
@@ -252,6 +255,12 @@ class TestWorkoutProspect:
         assert prospect.compatibility == compatibility
         assert type(prospect.compatibility) is type(compatibility)
 
+    @pytest.mark.parametrize("compatibility", NOT_NUMBERS)
+    def test_compatibility_rejects_non_numbers(self, compatibility: float) -> None:
+        data = {"type": "Cycling", "name": "Test", "compatibility": compatibility}
+        with pytest.raises(ValidationError, match="compatibility"):
+            WorkoutProspect.model_validate(data)
+
 
 class TestUserPlanItem:
     """Tests for UserPlanItem model."""
@@ -367,6 +376,14 @@ class TestWorkoutDetails:
         time = details.graph_triggers[0].time
         assert time == read
         assert type(time) is int
+
+    @pytest.mark.parametrize("sent", NOT_NUMBERS)
+    def test_whole_number_rejects_non_numbers(self, sent: float) -> None:
+        """Required and optional whole numbers both reject booleans, nan and infinity."""
+        with pytest.raises(ValidationError, match="time"):
+            WorkoutGraphTrigger.model_validate({"time": sent, "value": 100, "type": "power"})
+        with pytest.raises(ValidationError, match="durationSeconds"):
+            WorkoutDetails.model_validate({"id": "w1", "name": "Test", "durationSeconds": sent})
 
 
 class TestLibraryContent:
@@ -659,39 +676,13 @@ class TestGraphQLResponses:
         assert second is not None
         assert second[0].compatibility is None
 
-    def test_get_user_plans_range_response_drops_unexpected_optional_value(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """One optional field of an unexpected type doesn't fail the whole calendar."""
+    def test_get_user_plans_range_response_rejects_unexpected_value(self) -> None:
+        """An optional field of an unexpected type fails the read, so a schema change shows."""
         odd = planned_workout()
         odd["prospects"][0]["trainerSetting"] = {"mode": "ERG", "level": "high"}
-        data = {"userPlan": [odd, planned_workout()]}
 
-        with caplog.at_level(logging.WARNING, logger="wahoo_systm_mcp.client.models"):
-            response = GetUserPlansRangeResponse.model_validate(data)
-
-        assert len(response.user_plan) == 2
-        prospects = response.user_plan[0].prospects
-        assert prospects is not None
-        assert prospects[0].name == "Nine Hammers"
-        trainer_setting = prospects[0].trainer_setting
-        assert trainer_setting is not None
-        assert trainer_setting.mode == "ERG"
-        assert trainer_setting.level is None
-        assert "TrainerSetting.level" in caplog.text
-        assert "high" not in caplog.text
-
-    def test_get_user_plans_range_response_keeps_item_with_unusable_prospect(self) -> None:
-        """A prospect without a required field costs only that item's prospects."""
-        odd = planned_workout()
-        del odd["prospects"][0]["name"]
-        data = {"userPlan": [odd, planned_workout()]}
-
-        response = GetUserPlansRangeResponse.model_validate(data)
-
-        assert response.user_plan[0].agenda_id == "agenda1"
-        assert response.user_plan[0].prospects is None
-        assert response.user_plan[1].prospects is not None
+        with pytest.raises(ValidationError, match="level"):
+            GetUserPlansRangeResponse.model_validate({"userPlan": [odd, planned_workout()]})
 
     def test_get_user_plans_range_response_fractional_graph_time(self) -> None:
         """A fractional trigger time doesn't cost a calendar item its workout graph."""
@@ -708,10 +699,6 @@ class TestGraphQLResponses:
         graph = prospects[0].four_dp_workout_graph
         assert graph is not None
         assert [t.time for t in graph] == [0, 1224]
-
-    def test_get_user_plans_range_response_requires_a_list(self) -> None:
-        with pytest.raises(ValidationError):
-            GetUserPlansRangeResponse.model_validate({"userPlan": "not a list"})
 
     def test_get_workouts_response(self) -> None:
         data = {
