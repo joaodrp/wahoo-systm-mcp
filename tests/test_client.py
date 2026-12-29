@@ -326,6 +326,46 @@ class TestGetCalendar:
 
 
 # =============================================================================
+# Workout Details Tests
+# =============================================================================
+
+
+class TestGetWorkoutDetails:
+    """Tests for get_workout_details method."""
+
+    async def test_fractional_graph_trigger_times(self, authenticated_client: WahooClient) -> None:
+        """Full Frontal's graph has triggers between whole seconds; they read as whole ones."""
+        workouts_response = {
+            "workouts": [
+                {
+                    "id": "dRcyg09t6K",
+                    "name": "Full Frontal",
+                    "sport": "Cycling",
+                    "durationSeconds": 3535,
+                    "graphTriggers": [
+                        {"time": 0, "value": 0.5, "type": "FTP"},
+                        {"time": 1200, "value": 0.4, "type": "FTP"},
+                        {"time": 1223.96, "value": 1.05, "type": "MAP"},
+                        {"time": 1823.96, "value": 0.4, "type": "FTP"},
+                        {"time": 3535.08, "value": 0, "type": "FTP"},
+                    ],
+                }
+            ]
+        }
+
+        with patch.object(
+            authenticated_client._client, "post", new_callable=AsyncMock
+        ) as mock_post:
+            mock_post.return_value = mock_response(workouts_response)
+
+            details = await authenticated_client.get_workout_details("dRcyg09t6K")
+
+        assert details.graph_triggers is not None
+        assert [t.time for t in details.graph_triggers] == [0, 1200, 1224, 1824, 3535]
+        assert [t.value for t in details.graph_triggers] == [0.5, 0.4, 1.05, 0.4, 0]
+
+
+# =============================================================================
 # Workout Library Tests
 # =============================================================================
 

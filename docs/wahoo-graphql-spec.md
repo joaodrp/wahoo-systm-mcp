@@ -77,6 +77,8 @@ query GetWorkoutCollection($ids: [ID], $queryParams: QueryParams) {
 
 Notes:
 - `graphTriggers` replaces older `triggers` field.
+- `graphTriggers.time` is in seconds and is not always whole: Full Frontal (`dRcyg09t6K`)
+  has triggers at `1223.96` and `3024.08`. This client rounds them to whole seconds.
 - The older `getWorkouts(input: ...)` query used by the JS client is no longer
   used by the web app.
 
@@ -112,6 +114,9 @@ query GetUserPlansRange($startDate: Date, $endDate: Date, $queryParams: QueryPar
 Notes:
 - The web app uses `queryParams: { limit: 1000 }`.
 - This replaces the older `getUserPlansRange(input: ...)` operation.
+- `prospects.compatibility` (which this client also requests) is a number, not a string:
+  seen as `null` for a workout scheduled by hand and as the integer `100` on other
+  accounts' calendars.
 
 ### Activity Search (History)
 
