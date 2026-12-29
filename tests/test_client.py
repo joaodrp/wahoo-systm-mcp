@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import TYPE_CHECKING
+from zoneinfo import ZoneInfo
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Mapping
@@ -25,7 +27,7 @@ from wahoo_systm_mcp.client import (
     WahooAPIError,
     WahooClient,
 )
-from wahoo_systm_mcp.client.api import _calculate_heart_rate_zones
+from wahoo_systm_mcp.client.api import _calculate_heart_rate_zones, _noon_on
 from wahoo_systm_mcp.client.config import ClientConfig
 
 # =============================================================================
@@ -706,6 +708,38 @@ class TestGetCyclingWorkouts:
 # =============================================================================
 
 
+class TestNoonOn:
+    """Tests for the moment sent to schedule a workout on a date."""
+
+    @pytest.mark.parametrize(
+        "time_zone",
+        [
+            "UTC",
+            "America/Los_Angeles",
+            "Europe/Lisbon",
+            "Etc/GMT+12",  # UTC-12
+            "Pacific/Kiritimati",  # UTC+14
+        ],
+    )
+    @pytest.mark.parametrize("day", ["2026-12-29", "2026-07-01", "2026-03-08"])
+    def test_is_on_that_date_in_the_time_zone(self, day: str, time_zone: str) -> None:
+        moment = datetime.fromisoformat(_noon_on(day, time_zone))
+
+        assert moment.astimezone(ZoneInfo(time_zone)).date().isoformat() == day
+
+    def test_format(self) -> None:
+        assert _noon_on("2026-12-29", "America/Los_Angeles") == "2026-12-29T20:00:00.000Z"
+
+    @pytest.mark.parametrize("time_zone", ["Mars/Olympus_Mons", "America", "", "../etc"])
+    def test_unknown_time_zone(self, time_zone: str) -> None:
+        with pytest.raises(ValueError, match="Unknown time zone"):
+            _noon_on("2026-12-29", time_zone)
+
+    def test_invalid_date(self) -> None:
+        with pytest.raises(ValueError, match=r"2026-02-30|day is out of range"):
+            _noon_on("2026-02-30", "UTC")
+
+
 class TestScheduleWorkout:
     """Tests for schedule_workout method."""
 
@@ -734,7 +768,7 @@ class TestScheduleWorkout:
             call_args = mock_post.call_args
             body = call_args.kwargs["json"]
             assert body["variables"]["contentId"] == "content123"
-            assert body["variables"]["date"] == "2024-02-15"
+            assert body["variables"]["date"] == "2024-02-15T12:00:00.000Z"
             assert body["variables"]["timeZone"] == "Europe/Lisbon"
 
     async def test_schedule_workout_failure(self, authenticated_client: WahooClient) -> None:
@@ -778,7 +812,7 @@ class TestRescheduleWorkout:
             call_args = mock_post.call_args
             body = call_args.kwargs["json"]
             assert body["variables"]["agendaId"] == "agenda123"
-            assert body["variables"]["date"] == "2024-02-20"
+            assert body["variables"]["date"] == "2024-02-20T17:00:00.000Z"
             assert body["variables"]["timeZone"] == "America/New_York"
 
     async def test_reschedule_workout_failure(self, authenticated_client: WahooClient) -> None:
@@ -794,6 +828,33 @@ class TestRescheduleWorkout:
                 await authenticated_client.reschedule_workout("agenda123", "2024-02-20")
 
             assert "Failed to reschedule" in str(exc_info.value)
+
+
+class TestGetPlannedDate:
+    """Tests for get_planned_date method."""
+
+    @pytest.mark.parametrize(
+        ("agenda", "expected"),
+        [
+            ({"plannedDate": "2026-12-29T00:00:00.000Z"}, "2026-12-29T00:00:00.000Z"),
+            (None, None),
+        ],
+    )
+    async def test_get_planned_date(
+        self,
+        authenticated_client: WahooClient,
+        agenda: dict[str, str] | None,
+        expected: str | None,
+    ) -> None:
+        with patch.object(
+            authenticated_client._client, "post", new_callable=AsyncMock
+        ) as mock_post:
+            mock_post.return_value = mock_response({"agenda": agenda})
+
+            assert await authenticated_client.get_planned_date("agenda123") == expected
+
+            body = mock_post.call_args.kwargs["json"]
+            assert body["variables"] == {"agendaId": "agenda123"}
 
 
 class TestRemoveWorkout:

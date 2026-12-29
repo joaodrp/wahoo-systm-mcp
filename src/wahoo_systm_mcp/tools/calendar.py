@@ -1,7 +1,9 @@
 """Calendar tools for Wahoo SYSTM MCP."""
 
 from fastmcp import Context, FastMCP
+from pydantic import ValidationError
 
+from wahoo_systm_mcp.client import WahooAPIError, WahooClient
 from wahoo_systm_mcp.models import (
     RemoveWorkoutResultOut,
     RescheduleWorkoutResultOut,
@@ -37,6 +39,8 @@ async def schedule_workout(
 ) -> ScheduleWorkoutResultOut:
     """Schedule a workout from the library to your calendar for a specific date.
 
+    The result's planned_date is the date Wahoo SYSTM stored, or null if it could not be read back.
+
     Args:
         content_id: Workout content ID from library search results (use the id field, not workoutId)
         date: Date to schedule the workout (YYYY-MM-DD format)
@@ -50,6 +54,7 @@ async def schedule_workout(
         agenda_id=agenda_id,
         date=date,
         time_zone=time_zone,
+        planned_date=await _stored_date(client, agenda_id),
     )
 
 
@@ -60,6 +65,8 @@ async def reschedule_workout(
     time_zone: str = "UTC",
 ) -> RescheduleWorkoutResultOut:
     """Move a scheduled workout to a different date.
+
+    The result's planned_date is the date Wahoo SYSTM stored, or null if it could not be read back.
 
     Args:
         agenda_id: Agenda ID from get_calendar or schedule_workout
@@ -75,6 +82,7 @@ async def reschedule_workout(
         agenda_id=agenda_id,
         new_date=new_date,
         time_zone=time_zone,
+        planned_date=await _stored_date(client, agenda_id),
     )
 
 
@@ -92,6 +100,14 @@ async def remove_workout(ctx: Context, agenda_id: str) -> RemoveWorkoutResultOut
         message="Workout removed successfully",
         agenda_id=agenda_id,
     )
+
+
+async def _stored_date(client: WahooClient, agenda_id: str) -> str | None:
+    """Read back a workout's date, without failing: the change itself has already been made."""
+    try:
+        return await client.get_planned_date(agenda_id)
+    except (WahooAPIError, ValidationError):
+        return None
 
 
 def register(app: FastMCP) -> None:

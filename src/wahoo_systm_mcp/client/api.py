@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, time
+from datetime import date as calendar_date
 from typing import TYPE_CHECKING, cast
+from zoneinfo import ZoneInfo
 
 from httpx import AsyncClient, HTTPError, TimeoutException
 
@@ -14,6 +17,7 @@ from wahoo_systm_mcp.client.models import (
     FitnessTestDetails,
     FitnessTestResult,
     GetActivityResponse,
+    GetAgendaResponse,
     GetUserPlansRangeResponse,
     GetWorkoutActivitiesResponse,
     GetWorkoutsResponse,
@@ -31,6 +35,7 @@ from wahoo_systm_mcp.client.queries import (
     ADD_AGENDA_MUTATION,
     DELETE_AGENDA_MUTATION,
     GET_ACTIVITY_QUERY,
+    GET_AGENDA_QUERY,
     GET_USER_PLANS_RANGE_QUERY,
     GET_WORKOUT_ACTIVITIES_QUERY,
     GET_WORKOUTS_QUERY,
@@ -205,6 +210,22 @@ def _apply_sorting(content: list[LibraryContent], filters: FilterParams) -> list
         )
 
     return content
+
+
+def _noon_on(day: str, time_zone: str) -> str:
+    """Return noon on a date in a time zone, as a UTC timestamp.
+
+    Wahoo SYSTM reads the date of a scheduled workout as a moment in time, and uses the date it
+    then is in the given time zone. It takes a plain date for midnight UTC, which is still the
+    day before in time zones behind UTC.
+    """
+    try:
+        zone = ZoneInfo(time_zone)
+    except (KeyError, ValueError, OSError) as e:  # OSError: names a directory, like "America"
+        msg = f"Unknown time zone: {time_zone!r}. Use an IANA name, like America/New_York"
+        raise ValueError(msg) from e
+    noon = datetime.combine(calendar_date.fromisoformat(day), time(12), tzinfo=zone)
+    return noon.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
 
 
 def _validate_graphql_response(result: object) -> JSONObject:
@@ -575,12 +596,13 @@ class WahooClient:
             The agenda ID of the scheduled workout.
 
         Raises:
+            ValueError: If the date or time zone is invalid.
             WahooAPIError: If scheduling fails.
 
         """
         variables: JSONObject = {
             "contentId": content_id,
-            "date": date,
+            "date": _noon_on(date, time_zone),
             "timeZone": time_zone,
         }
 
@@ -609,12 +631,13 @@ class WahooClient:
             time_zone: Timezone for the workout.
 
         Raises:
+            ValueError: If the date or time zone is invalid.
             WahooAPIError: If rescheduling fails.
 
         """
         variables: JSONObject = {
             "agendaId": agenda_id,
-            "date": new_date,
+            "date": _noon_on(new_date, time_zone),
             "timeZone": time_zone,
         }
 
@@ -629,6 +652,32 @@ class WahooClient:
         if response.move_agenda.status.lower() != "success":
             msg = "Failed to reschedule workout"
             raise WahooAPIError(msg)
+
+    async def get_planned_date(self, agenda_id: str) -> str | None:
+        """Get the date a scheduled workout is on, as stored by Wahoo SYSTM.
+
+        Args:
+            agenda_id: The agenda ID from get_calendar or schedule_workout.
+
+        Returns:
+            The planned date, or None if there is no such workout.
+
+        Raises:
+            WahooAPIError: If the lookup fails.
+
+        """
+        variables: JSONObject = {
+            "agendaId": agenda_id,
+        }
+
+        data = await self._call_api(
+            GET_AGENDA_QUERY,
+            variables=variables,
+            operation_name="GetAgenda",
+        )
+
+        response = GetAgendaResponse.model_validate(data)
+        return response.agenda.planned_date if response.agenda else None
 
     async def remove_workout(self, agenda_id: str) -> None:
         """Remove a scheduled workout from the calendar.

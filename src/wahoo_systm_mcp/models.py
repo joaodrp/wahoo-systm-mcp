@@ -162,6 +162,7 @@ class ScheduleWorkoutResultOut(ToolModel):
     agenda_id: str
     date: str
     time_zone: str
+    planned_date: str | None = None
 
 
 class RescheduleWorkoutResultOut(ToolModel):
@@ -170,6 +171,7 @@ class RescheduleWorkoutResultOut(ToolModel):
     agenda_id: str
     new_date: str
     time_zone: str
+    planned_date: str | None = None
 
 
 class RemoveWorkoutResultOut(ToolModel):

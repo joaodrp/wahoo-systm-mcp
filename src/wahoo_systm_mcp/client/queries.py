@@ -262,6 +262,16 @@ mutation AddAgenda($contentId: ID!, $date: Date!, $timeZone: TimeZone!) {
 }
 """
 
+GET_AGENDA_QUERY = """
+query GetAgenda($agendaId: ID!) {
+  agenda(agendaId: $agendaId) {
+    plannedDate
+    agendaId
+    appliedTimeZone
+  }
+}
+"""
+
 MOVE_AGENDA_MUTATION = """
 mutation MoveAgenda($agendaId: ID!, $date: Date!, $timeZone: TimeZone!) {
   moveAgenda(agendaId: $agendaId, date: $date, timeZone: $timeZone) {

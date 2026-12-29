@@ -21,6 +21,7 @@ dependencies = [
     "fastmcp>=3.0.0b1,<4.0.0",
     "httpx>=0.28.1,<1.0.0",
     "pydantic>=2.12.5,<3.0.0",
+    "tzdata>=2025.2",  # time zones for zoneinfo where the OS has none (Windows, slim containers)
 ]
 
 [project.scripts]
