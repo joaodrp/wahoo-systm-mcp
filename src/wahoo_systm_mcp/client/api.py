@@ -91,6 +91,10 @@ class AuthenticationError(WahooAPIError):
     """Raised when authentication fails or token is missing."""
 
 
+class InvalidCredentialsError(AuthenticationError):
+    """Raised when Wahoo SYSTM rejects the email and password (not for network or API errors)."""
+
+
 # =============================================================================
 # Helper Functions
 # =============================================================================
@@ -353,7 +357,8 @@ class WahooClient:
             password: The user's password.
 
         Raises:
-            AuthenticationError: If authentication fails.
+            InvalidCredentialsError: If Wahoo SYSTM rejects the email and password.
+            AuthenticationError: If authentication fails for another reason.
 
         """
         variables: JSONObject = {
@@ -377,7 +382,7 @@ class WahooClient:
 
         if response.login_user.status.lower() != "success":
             msg = f"Authentication failed: {response.login_user.message or 'Unknown error'}"
-            raise AuthenticationError(msg)
+            raise InvalidCredentialsError(msg)
 
         if not response.login_user.token:
             msg = "Authentication failed: no token in the response"
