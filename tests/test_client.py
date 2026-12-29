@@ -170,6 +170,37 @@ class TestAuthentication:
             assert "Invalid credentials" in str(exc_info.value)
             assert client._token is None
 
+    async def test_authenticate_bad_password(self, client: WahooClient) -> None:
+        """Test the response Wahoo SYSTM actually sends for a wrong email or password."""
+        login_response = {
+            "loginUser": {
+                "status": "GeneralError",
+                "message": "Bad Username/Password",
+                "token": None,
+                "user": None,
+            }
+        }
+
+        with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = mock_response(login_response)
+
+            with pytest.raises(AuthenticationError, match="Bad Username/Password"):
+                await client.authenticate("test@example.com", "wrong-password")
+
+            assert client._token is None
+
+    async def test_authenticate_success_without_token(self, client: WahooClient) -> None:
+        """Test a successful status that somehow carries no token."""
+        login_response = {"loginUser": {"status": "Success", "token": None, "user": None}}
+
+        with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:
+            mock_post.return_value = mock_response(login_response)
+
+            with pytest.raises(AuthenticationError, match="no token"):
+                await client.authenticate("test@example.com", "password")
+
+            assert client._token is None
+
     async def test_authenticate_graphql_error(self, client: WahooClient) -> None:
         """Test authentication with GraphQL error."""
         with patch.object(client._client, "post", new_callable=AsyncMock) as mock_post:

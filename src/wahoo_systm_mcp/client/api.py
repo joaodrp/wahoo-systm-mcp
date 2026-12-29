@@ -379,6 +379,10 @@ class WahooClient:
             msg = f"Authentication failed: {response.login_user.message or 'Unknown error'}"
             raise AuthenticationError(msg)
 
+        if not response.login_user.token:
+            msg = "Authentication failed: no token in the response"
+            raise AuthenticationError(msg)
+
         self._token = response.login_user.token
 
         # Profile data is fetched on demand to ensure latest values.
