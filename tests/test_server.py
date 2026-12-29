@@ -310,6 +310,25 @@ class TestAppLifespan:
         client.authenticate.assert_awaited_once_with("rider@example.com", "password")
         client.close.assert_awaited_once_with()
 
+    async def test_closes_the_client_when_sign_in_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("WAHOO_USERNAME", "rider@example.com")
+        monkeypatch.setenv("WAHOO_PASSWORD", "wrong-password")
+        client = MagicMock(
+            authenticate=AsyncMock(side_effect=RuntimeError("sign-in failed")),
+            close=AsyncMock(),
+        )
+
+        with (
+            patch("wahoo_systm_mcp.server.lifecycle.WahooClient", return_value=client),
+            pytest.raises(RuntimeError, match="sign-in failed"),
+        ):
+            async with app_lifespan(MagicMock()):
+                pass
+
+        client.close.assert_awaited_once_with()
+
 
 class TestCreateServer:
     """Tests for the create_server factory."""

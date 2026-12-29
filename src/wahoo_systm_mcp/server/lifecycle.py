@@ -43,8 +43,8 @@ async def app_lifespan(_server: FastMCP) -> AsyncGenerator[dict[str, ClientSourc
     username = os.environ["WAHOO_USERNAME"]
     password = os.environ["WAHOO_PASSWORD"]
     client = WahooClient()
-    await client.authenticate(username, password)
     try:
+        await client.authenticate(username, password)
         yield {"clients": StaticClient(client)}
     finally:
         await client.close()

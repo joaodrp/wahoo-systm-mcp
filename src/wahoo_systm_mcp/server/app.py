@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastmcp import FastMCP
 
@@ -10,18 +10,14 @@ from wahoo_systm_mcp.server.lifecycle import app_lifespan
 from wahoo_systm_mcp.server.register import register_tools
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
     from contextlib import AbstractAsyncContextManager
 
     from fastmcp.server.auth import AuthProvider
 
-    from wahoo_systm_mcp.server.lifecycle import ClientSource
-
 
 def create_server(
-    lifespan: Callable[
-        [FastMCP], AbstractAsyncContextManager[dict[str, ClientSource]]
-    ] = app_lifespan,
+    lifespan: Callable[[FastMCP], AbstractAsyncContextManager[Mapping[str, Any]]] = app_lifespan,
     auth: AuthProvider | None = None,
 ) -> FastMCP:
     """Build a server with all tools registered.
