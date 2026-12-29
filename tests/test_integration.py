@@ -18,6 +18,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from wahoo_systm_mcp.client import WahooClient
+from wahoo_systm_mcp.server.lifecycle import StaticClient
 from wahoo_systm_mcp.tools.calendar import (
     get_calendar,
     remove_workout,
@@ -73,7 +74,7 @@ async def client(credentials: tuple[str, str]) -> AsyncIterator[WahooClient]:
 async def mock_context(client: WahooClient) -> MagicMock:
     """Create a mock context with the real authenticated client."""
     ctx = MagicMock()
-    ctx.lifespan_context = {"client": client}
+    ctx.lifespan_context = {"clients": StaticClient(client)}
     return ctx
 
 
