@@ -78,6 +78,10 @@ HTTP_OK = 200
 # 4DP rating threshold for focus filtering
 FOUR_DP_RATING_THRESHOLD = 4
 
+# What a sign-in message contains (in any case) when the email or password is wrong. The status
+# can't tell: it is "GeneralError", which may cover other failures too.
+BAD_CREDENTIALS_MESSAGES = ("bad username/password", "invalid credentials")
+
 # =============================================================================
 # Exceptions
 # =============================================================================
@@ -94,6 +98,10 @@ class WahooAPIError(Exception):
 
 class AuthenticationError(WahooAPIError):
     """Raised when authentication fails or token is missing."""
+
+
+class InvalidCredentialsError(AuthenticationError):
+    """Raised when Wahoo SYSTM rejects the email and password (not for network or API errors)."""
 
 
 # =============================================================================
@@ -374,7 +382,8 @@ class WahooClient:
             password: The user's password.
 
         Raises:
-            AuthenticationError: If authentication fails.
+            InvalidCredentialsError: If Wahoo SYSTM rejects the email and password.
+            AuthenticationError: If authentication fails for another reason.
 
         """
         variables: JSONObject = {
@@ -397,7 +406,14 @@ class WahooClient:
         response = LoginResponse.model_validate(data)
 
         if response.login_user.status.lower() != "success":
-            msg = f"Authentication failed: {response.login_user.message or 'Unknown error'}"
+            reason = response.login_user.message or "Unknown error"
+            msg = f"Authentication failed: {reason}"
+            if any(text in reason.lower() for text in BAD_CREDENTIALS_MESSAGES):
+                raise InvalidCredentialsError(msg)
+            raise AuthenticationError(msg)
+
+        if not response.login_user.token:
+            msg = "Authentication failed: no token in the response"
             raise AuthenticationError(msg)
 
         self._token = response.login_user.token
