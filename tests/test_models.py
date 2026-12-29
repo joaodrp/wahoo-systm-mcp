@@ -1,5 +1,11 @@
 """Tests for Pydantic models."""
 
+import logging
+from typing import Any
+
+import pytest
+from pydantic import ValidationError
+
 from wahoo_systm_mcp.client.models import (
     AddAgendaResponse,
     DeleteAgendaResponse,
@@ -24,6 +30,41 @@ from wahoo_systm_mcp.client.models import (
     WorkoutIntensity,
     WorkoutProspect,
 )
+
+
+def planned_workout(compatibility: float | str | None = None) -> dict[str, Any]:
+    """Build a scheduled calendar item, in the shape the SYSTM API returns it."""
+    return {
+        "day": 0,
+        "plannedDate": "2026-12-08T00:00:00.000Z",
+        "rank": 200,
+        "agendaId": "agenda1",
+        "status": "Planned",
+        "type": "Cycling",
+        "appliedTimeZone": "UTC",
+        "wahooWorkoutId": 1,
+        "completionData": None,
+        "linkData": None,
+        "prospects": [
+            {
+                "type": "Cycling",
+                "name": "Nine Hammers",
+                "compatibility": compatibility,
+                "description": "A classic",
+                "style": None,
+                "intensity": None,
+                "trainerSetting": None,
+                "plannedDuration": 0.9819444444444444,
+                "durationType": "Time",
+                "metrics": {"ratings": {"nm": 5, "ac": 5, "map": 5, "ftp": 5}},
+                "contentId": "content1",
+                "workoutId": "workout1",
+                "notes": None,
+                "fourDPWorkoutGraph": None,
+            }
+        ],
+        "plan": None,
+    }
 
 
 class TestRiderProfile:
@@ -203,6 +244,14 @@ class TestWorkoutProspect:
         prospect = WorkoutProspect.model_validate(data)
         assert prospect.notes == "Take it easy"
 
+    @pytest.mark.parametrize("compatibility", [100, 87.5, "full", None])
+    def test_compatibility_as_sent(self, compatibility: float | str | None) -> None:
+        """SYSTM sends a number for some workouts and null for others."""
+        data = {"type": "Cycling", "name": "Test", "compatibility": compatibility}
+        prospect = WorkoutProspect.model_validate(data)
+        assert prospect.compatibility == compatibility
+        assert type(prospect.compatibility) is type(compatibility)
+
 
 class TestUserPlanItem:
     """Tests for UserPlanItem model."""
@@ -301,6 +350,23 @@ class TestWorkoutDetails:
         details = WorkoutDetails.model_validate(data)
         assert details.graph_triggers is not None
         assert details.graph_triggers[0].type == "power"
+
+    @pytest.mark.parametrize(
+        ("sent", "read"),
+        [(1200, 1200), (1200.0, 1200), (1223.96, 1224), (3024.08, 3024)],
+    )
+    def test_graph_trigger_time_is_whole_seconds(self, sent: float, read: int) -> None:
+        """A trigger time between whole seconds is rounded; whole ones read as before."""
+        data = {
+            "id": "workout1",
+            "name": "Test",
+            "graphTriggers": [{"time": sent, "value": 100, "type": "power"}],
+        }
+        details = WorkoutDetails.model_validate(data)
+        assert details.graph_triggers is not None
+        time = details.graph_triggers[0].time
+        assert time == read
+        assert type(time) is int
 
 
 class TestLibraryContent:
@@ -581,6 +647,72 @@ class TestGraphQLResponses:
         assert len(response.user_plan) == 1
         assert response.user_plan[0].agenda_id == "agenda1"
 
+    def test_get_user_plans_range_response_numeric_compatibility(self) -> None:
+        """A calendar with scheduled workouts whose compatibility is the integer 100."""
+        data = {"userPlan": [planned_workout(compatibility=100), planned_workout()]}
+
+        response = GetUserPlansRangeResponse.model_validate(data)
+
+        first, second = (item.prospects for item in response.user_plan)
+        assert first is not None
+        assert first[0].compatibility == 100
+        assert second is not None
+        assert second[0].compatibility is None
+
+    def test_get_user_plans_range_response_drops_unexpected_optional_value(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """One optional field of an unexpected type doesn't fail the whole calendar."""
+        odd = planned_workout()
+        odd["prospects"][0]["trainerSetting"] = {"mode": "ERG", "level": "high"}
+        data = {"userPlan": [odd, planned_workout()]}
+
+        with caplog.at_level(logging.WARNING, logger="wahoo_systm_mcp.client.models"):
+            response = GetUserPlansRangeResponse.model_validate(data)
+
+        assert len(response.user_plan) == 2
+        prospects = response.user_plan[0].prospects
+        assert prospects is not None
+        assert prospects[0].name == "Nine Hammers"
+        trainer_setting = prospects[0].trainer_setting
+        assert trainer_setting is not None
+        assert trainer_setting.mode == "ERG"
+        assert trainer_setting.level is None
+        assert "TrainerSetting.level" in caplog.text
+        assert "high" not in caplog.text
+
+    def test_get_user_plans_range_response_keeps_item_with_unusable_prospect(self) -> None:
+        """A prospect without a required field costs only that item's prospects."""
+        odd = planned_workout()
+        del odd["prospects"][0]["name"]
+        data = {"userPlan": [odd, planned_workout()]}
+
+        response = GetUserPlansRangeResponse.model_validate(data)
+
+        assert response.user_plan[0].agenda_id == "agenda1"
+        assert response.user_plan[0].prospects is None
+        assert response.user_plan[1].prospects is not None
+
+    def test_get_user_plans_range_response_fractional_graph_time(self) -> None:
+        """A fractional trigger time doesn't cost a calendar item its workout graph."""
+        item = planned_workout()
+        item["prospects"][0]["fourDPWorkoutGraph"] = [
+            {"time": 0, "value": 0.5, "type": "FTP"},
+            {"time": 1223.96, "value": 1.05, "type": "MAP"},
+        ]
+
+        response = GetUserPlansRangeResponse.model_validate({"userPlan": [item]})
+
+        prospects = response.user_plan[0].prospects
+        assert prospects is not None
+        graph = prospects[0].four_dp_workout_graph
+        assert graph is not None
+        assert [t.time for t in graph] == [0, 1224]
+
+    def test_get_user_plans_range_response_requires_a_list(self) -> None:
+        with pytest.raises(ValidationError):
+            GetUserPlansRangeResponse.model_validate({"userPlan": "not a list"})
+
     def test_get_workouts_response(self) -> None:
         data = {
             "workouts": [
@@ -605,3 +737,42 @@ class TestGraphQLResponses:
         response = GetWorkoutsResponse.model_validate(data)
         assert len(response.workouts) == 1
         assert response.workouts[0].name == "Nine Hammers"
+
+    def test_fractional_measurements_are_rounded_not_rejected(self) -> None:
+        """Durations, TSS and power are whole numbers here, whatever precision SYSTM sends."""
+        data = {
+            "searchActivities": {
+                "activities": [
+                    {
+                        "id": "a1",
+                        "name": "Full Frontal",
+                        "durationSeconds": 3535.08,
+                        "tss": 76.4,
+                        "testResults": {
+                            "power5s": {"status": "ok", "graphValue": 0.538, "value": 941.6},
+                            "power1m": {"status": "ok", "graphValue": 0.452, "value": 470},
+                            "power5m": {"status": "ok", "graphValue": 0.545, "value": 371.0},
+                            "power20m": {"status": "ok", "graphValue": 0.745, "value": 298},
+                            "lactateThresholdHeartRate": 158.5,
+                            "riderType": {"name": "Attacker", "description": "", "icon": ""},
+                        },
+                    }
+                ],
+                "count": 1,
+            }
+        }
+
+        activity = SearchActivitiesResponse.model_validate(data).search_activities.activities[0]
+
+        assert activity.duration_seconds == 3535
+        assert activity.tss == 76
+        assert activity.test_results is not None
+        assert activity.test_results.power_5s.value == 942
+        assert activity.test_results.power_5m.value == 371
+        assert activity.test_results.lactate_threshold_heart_rate == 158.5
+
+        details = FitnessTestDetails.model_validate(
+            {"id": "a1", "name": "Full Frontal", "power": [176, 201.5, 182.2], "heartRate": [91]}
+        )
+        assert details.power == [176, 202, 182]
+        assert details.heart_rate == [91]

@@ -52,7 +52,7 @@ class WorkoutGraphTriggerOut(ToolModel):
 class WorkoutProspectOut(ToolModel):
     type: str
     name: str
-    compatibility: str | None = None
+    compatibility: int | float | str | None = None
     description: str | None = None
     style: str | None = None
     intensity: WorkoutIntensityOut | None = None

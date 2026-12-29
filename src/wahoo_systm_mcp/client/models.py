@@ -2,23 +2,45 @@
 
 from __future__ import annotations
 
-from typing import cast
+import logging
+from typing import Annotated, cast
 
-from pydantic import BaseModel, Field
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    ValidatorFunctionWrapHandler,
+)
 from pydantic.functional_validators import field_validator
 
 from wahoo_systm_mcp.types import JSONValue
+
+logger = logging.getLogger(__name__)
+
+
+def _round_fraction(value: object) -> object:
+    if isinstance(value, float):
+        return round(value)
+    return value
+
+
+# A measurement this client keeps as a whole number: seconds, watts, TSS. SYSTM sends some of
+# these with a fraction (a graph trigger at 1223.96 s), which a plain int rejects, and one
+# rejected value fails the whole response.
+WholeNumber = Annotated[int, BeforeValidator(_round_fraction)]
 
 
 class RiderProfile(BaseModel):
     """4DP power profile values."""
 
-    nm: int = Field(description="Neuromuscular Power (5s)")
-    ac: int = Field(description="Anaerobic Capacity (1min)")
-    map_: int = Field(alias="map", description="Maximal Aerobic Power (5min)")
-    ftp: int = Field(description="Functional Threshold Power (20min)")
+    nm: WholeNumber = Field(description="Neuromuscular Power (5s)")
+    ac: WholeNumber = Field(description="Anaerobic Capacity (1min)")
+    map_: WholeNumber = Field(alias="map", description="Maximal Aerobic Power (5min)")
+    ftp: WholeNumber = Field(description="Functional Threshold Power (20min)")
     lthr: float | None = Field(default=None, alias="lthr")
-    cadence_threshold: int | None = Field(default=None, alias="cadenceThreshold")
+    cadence_threshold: WholeNumber | None = Field(default=None, alias="cadenceThreshold")
 
     model_config = {"populate_by_name": True}
 
@@ -28,7 +50,7 @@ class PowerTestValue(BaseModel):
 
     status: str
     graph_value: float = Field(alias="graphValue")
-    value: int
+    value: WholeNumber
 
     model_config = {"populate_by_name": True}
 
@@ -94,7 +116,36 @@ class EnhancedRiderProfile(RiderProfile):
 # =============================================================================
 
 
-class WorkoutIntensity(BaseModel):
+class TolerantModel(BaseModel):
+    """Base for the calendar models: an optional field with an unexpected value reads as unset.
+
+    The SYSTM API is undocumented and what it returns differs between accounts, so the field
+    types here are only what has been seen so far. Validation is all or nothing, so without
+    this one mismatch in one field fails the whole calendar read for that user.
+    """
+
+    @field_validator("*", mode="wrap")
+    @classmethod
+    def drop_unexpected_value(
+        cls, value: object, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
+    ) -> object:
+        try:
+            return handler(value)
+        except ValidationError:
+            field = cls.model_fields.get(info.field_name or "")
+            if field is None or field.is_required():
+                raise
+            # The value itself may be the user's own text, so it stays out of the log
+            logger.warning(
+                "Ignoring %s.%s from SYSTM: unexpected %s value",
+                cls.__name__,
+                info.field_name,
+                type(value).__name__,
+            )
+            return field.get_default(call_default_factory=True)
+
+
+class WorkoutIntensity(TolerantModel):
     """Workout intensity ratings across energy systems."""
 
     master: int | None = None
@@ -106,13 +157,13 @@ class WorkoutIntensity(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-class WorkoutProspectMetrics(BaseModel):
+class WorkoutProspectMetrics(TolerantModel):
     """Metrics attached to a workout prospect."""
 
     ratings: WorkoutRatings | None = None
 
 
-class TrainerSetting(BaseModel):
+class TrainerSetting(TolerantModel):
     """Trainer settings for a workout prospect."""
 
     mode: str | None = None
@@ -143,17 +194,18 @@ def _normalize_graph_triggers(value: object) -> object:
 class WorkoutGraphTrigger(BaseModel):
     """Graph trigger data point for a workout."""
 
-    time: int
+    time: WholeNumber
     value: float | int
     type: str
 
 
-class WorkoutProspect(BaseModel):
+class WorkoutProspect(TolerantModel):
     """Workout prospect in a calendar plan."""
 
     type: str
     name: str
-    compatibility: str | None = None
+    # Seen as null (a workout scheduled by hand) and as an integer (100)
+    compatibility: int | float | str | None = None
     description: str | None = None
     style: str | None = None
     intensity: WorkoutIntensity | None = None
@@ -176,7 +228,7 @@ class WorkoutProspect(BaseModel):
     model_config = {"populate_by_name": True}
 
 
-class PlanInfo(BaseModel):
+class PlanInfo(TolerantModel):
     """Training plan metadata."""
 
     id: str
@@ -189,20 +241,20 @@ class PlanInfo(BaseModel):
     type: str | None = None
 
 
-class PlanLinkData(BaseModel):
+class PlanLinkData(TolerantModel):
     """Linked activity data for a calendar item."""
 
     name: str | None = None
     date: str | None = None
     activity_id: str | None = Field(default=None, alias="activityId")
-    duration_seconds: int | None = Field(default=None, alias="durationSeconds")
+    duration_seconds: WholeNumber | None = Field(default=None, alias="durationSeconds")
     style: str | None = None
     deleted: bool | None = None
 
     model_config = {"populate_by_name": True}
 
 
-class UserPlanItem(BaseModel):
+class UserPlanItem(TolerantModel):
     """A scheduled item in the user's training calendar."""
 
     day: int | None = None
@@ -251,7 +303,7 @@ class WorkoutMetrics(BaseModel):
     """Workout training metrics."""
 
     intensity_factor: float | None = Field(default=None, alias="intensityFactor")
-    tss: int | None = None
+    tss: WholeNumber | None = None
     ratings: WorkoutRatings | None = None
 
     model_config = {"populate_by_name": True}
@@ -266,7 +318,7 @@ class WorkoutDetails(BaseModel):
     short_description: str | None = Field(default=None, alias="shortDescription")
     details: str | None = None
     level: str | None = None
-    duration_seconds: int | None = Field(default=None, alias="durationSeconds")
+    duration_seconds: WholeNumber | None = Field(default=None, alias="durationSeconds")
     equipment: list[WorkoutEquipment] | None = None
     descriptions: list[WorkoutDescription] | None = None
     metrics: WorkoutMetrics | None = None
@@ -283,7 +335,7 @@ class WorkoutDetails(BaseModel):
 class LibraryMetrics(BaseModel):
     """Optional metrics for library content."""
 
-    tss: int | None = None
+    tss: WholeNumber | None = None
     intensity_factor: float | None = Field(default=None, alias="intensityFactor")
     ratings: WorkoutRatings | None = None
 
@@ -300,7 +352,7 @@ class LibraryContent(BaseModel):
     workout_type: str | None = Field(default=None, alias="workoutType")
     category: str | None = None
     level: str | None = None
-    duration: int | None = None
+    duration: WholeNumber | None = None
     workout_id: str | None = Field(default=None, alias="workoutId")
     video_id: str | None = Field(default=None, alias="videoId")
     banner_image: str | None = Field(default=None, alias="bannerImage")
@@ -357,9 +409,9 @@ class FitnessTestResult(BaseModel):
     id: str
     name: str
     completed_date: str | None = Field(default=None, alias="completedDate")
-    duration_seconds: int | None = Field(default=None, alias="durationSeconds")
+    duration_seconds: WholeNumber | None = Field(default=None, alias="durationSeconds")
     distance_km: float | None = Field(default=None, alias="distanceKm")
-    tss: int | None = None
+    tss: WholeNumber | None = None
     intensity_factor: float | None = Field(default=None, alias="intensityFactor")
     test_results: FitnessTestResults | None = Field(default=None, alias="testResults")
     workout_id: str | None = Field(default=None, alias="workoutId")
@@ -372,8 +424,8 @@ class FitnessTestResult(BaseModel):
 class PowerBest(BaseModel):
     """Power curve best effort."""
 
-    duration: int
-    value: int
+    duration: WholeNumber
+    value: WholeNumber
 
 
 class FitnessTestDetails(BaseModel):
@@ -382,16 +434,16 @@ class FitnessTestDetails(BaseModel):
     id: str
     name: str
     completed_date: str | None = Field(default=None, alias="completedDate")
-    duration_seconds: int | None = Field(default=None, alias="durationSeconds")
+    duration_seconds: WholeNumber | None = Field(default=None, alias="durationSeconds")
     distance_km: float | None = Field(default=None, alias="distanceKm")
-    tss: int | None = None
+    tss: WholeNumber | None = None
     intensity_factor: float | None = Field(default=None, alias="intensityFactor")
     notes: str | None = None
     test_results: FitnessTestResults | None = Field(default=None, alias="testResults")
     profile: RiderProfile | None = None
-    power: list[int] | None = None
-    cadence: list[int] | None = None
-    heart_rate: list[int] | None = Field(default=None, alias="heartRate")
+    power: list[WholeNumber] | None = None
+    cadence: list[WholeNumber] | None = None
+    heart_rate: list[WholeNumber] | None = Field(default=None, alias="heartRate")
     power_bests: list[PowerBest] | None = Field(default=None, alias="powerBests")
     analysis: str | None = None
 

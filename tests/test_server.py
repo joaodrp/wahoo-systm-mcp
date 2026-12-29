@@ -307,6 +307,27 @@ class TestGetCalendar:
         assert len(result) == 1
         assert result[0].agenda_id == "agenda123"
 
+    async def test_returns_numeric_compatibility(
+        self,
+        mock_context: MagicMock,
+        mock_client: MagicMock,
+    ) -> None:
+        """SYSTM sends prospect compatibility as a number; the tool passes it on as one."""
+        item = UserPlanItem.model_validate(
+            {
+                "agendaId": "agenda123",
+                "prospects": [{"type": "Cycling", "name": "Nine Hammers", "compatibility": 100}],
+            }
+        )
+        mock_client.get_calendar = AsyncMock(return_value=[item])
+
+        result = await get_calendar(mock_context, "2026-12-07", "2026-12-13")
+
+        prospects = result[0].prospects
+        assert prospects is not None
+        assert prospects[0].compatibility == 100
+        assert result[0].model_dump(mode="json")["prospects"][0]["compatibility"] == 100
+
     async def test_returns_empty_list(
         self,
         mock_context: MagicMock,
@@ -474,6 +495,30 @@ class TestGetWorkoutDetails:
         mock_client.get_workout_details.assert_called_once_with("workout1")
         assert result.name == "Nine Hammers"
         assert result.duration_seconds == 3600
+
+    async def test_returns_fractional_graph_trigger_times_as_whole_seconds(
+        self,
+        mock_context: MagicMock,
+        mock_client: MagicMock,
+    ) -> None:
+        details = WorkoutDetails.model_validate(
+            {
+                "id": "dRcyg09t6K",
+                "name": "Full Frontal",
+                "graphTriggers": [
+                    {"time": 1200, "value": 0.4, "type": "FTP"},
+                    {"time": 1223.96, "value": 1.05, "type": "MAP"},
+                ],
+            }
+        )
+        mock_client.get_workout_details = AsyncMock(return_value=details)
+
+        result = await get_workout_details(mock_context, "dRcyg09t6K")
+
+        assert result.model_dump(mode="json")["graph_triggers"] == [
+            {"time": 1200, "value": 0.4, "type": "FTP"},
+            {"time": 1224, "value": 1.05, "type": "MAP"},
+        ]
 
 
 # =============================================================================
