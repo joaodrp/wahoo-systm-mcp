@@ -158,6 +158,11 @@ mutation DeleteAgenda($agendaId: ID!) {
 }
 ```
 
+Notes:
+- The web app sends `date` as a moment in time (a JavaScript `Date`) with the browser's `timeZone`.
+  A plain `YYYY-MM-DD` is read as midnight UTC, so it lands a day early in time zones behind UTC.
+- `agenda(agendaId: ID!)` returns a single calendar item, with the same fields as `userPlan`.
+
 ## Contract Changes vs Legacy JS Client
 
 The following legacy operations/fields appear to be deprecated in favor of the

@@ -479,6 +479,12 @@ class AddAgendaResponse(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class GetAgendaResponse(BaseModel):
+    """GraphQL agenda response."""
+
+    agenda: UserPlanItem | None = None
+
+
 class MoveAgendaData(BaseModel):
     """Move agenda response data."""
 

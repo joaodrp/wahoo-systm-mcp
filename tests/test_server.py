@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastmcp.exceptions import ToolError
 
+from wahoo_systm_mcp.client import WahooAPIError
 from wahoo_systm_mcp.client.models import (
     EnhancedRiderProfile,
     FitnessTestDetails,
@@ -328,6 +329,7 @@ class TestScheduleWorkout:
         mock_client: MagicMock,
     ) -> None:
         mock_client.schedule_workout = AsyncMock(return_value="new-agenda-id")
+        mock_client.get_planned_date = AsyncMock(return_value="2024-01-15T00:00:00.000Z")
 
         result = await schedule_workout(mock_context, "content123", "2024-01-15", "Europe/Lisbon")
 
@@ -337,6 +339,7 @@ class TestScheduleWorkout:
         assert result.success is True
         assert result.agenda_id == "new-agenda-id"
         assert result.time_zone == "Europe/Lisbon"
+        assert result.planned_date == "2024-01-15T00:00:00.000Z"
 
     async def test_default_timezone(
         self,
@@ -344,11 +347,26 @@ class TestScheduleWorkout:
         mock_client: MagicMock,
     ) -> None:
         mock_client.schedule_workout = AsyncMock(return_value="agenda-id")
+        mock_client.get_planned_date = AsyncMock(return_value="2024-01-15T00:00:00.000Z")
 
         result = await schedule_workout(mock_context, "content123", "2024-01-15")
 
         mock_client.schedule_workout.assert_called_once_with("content123", "2024-01-15", "UTC")
         assert result.time_zone == "UTC"
+
+    async def test_succeeds_when_date_cannot_be_read_back(
+        self,
+        mock_context: MagicMock,
+        mock_client: MagicMock,
+    ) -> None:
+        mock_client.schedule_workout = AsyncMock(return_value="agenda-id")
+        mock_client.get_planned_date = AsyncMock(side_effect=WahooAPIError("timed out"))
+
+        result = await schedule_workout(mock_context, "content123", "2024-01-15")
+
+        assert result.success is True
+        assert result.agenda_id == "agenda-id"
+        assert result.planned_date is None
 
 
 class TestRescheduleWorkout:
@@ -360,6 +378,7 @@ class TestRescheduleWorkout:
         mock_client: MagicMock,
     ) -> None:
         mock_client.reschedule_workout = AsyncMock(return_value=None)
+        mock_client.get_planned_date = AsyncMock(return_value="2024-02-01T00:00:00.000Z")
 
         result = await reschedule_workout(
             mock_context, "agenda123", "2024-02-01", "America/New_York"
@@ -370,6 +389,7 @@ class TestRescheduleWorkout:
         )
         assert result.success is True
         assert result.new_date == "2024-02-01"
+        assert result.planned_date == "2024-02-01T00:00:00.000Z"
 
 
 class TestRemoveWorkout:
