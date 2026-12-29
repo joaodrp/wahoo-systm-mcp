@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastmcp import Client
 from fastmcp.exceptions import ToolError
+from fastmcp.server.auth import StaticTokenVerifier
 
 from wahoo_systm_mcp.client.models import (
     EnhancedRiderProfile,
@@ -15,7 +19,8 @@ from wahoo_systm_mcp.client.models import (
     UserPlanItem,
     WorkoutDetails,
 )
-from wahoo_systm_mcp.server.lifecycle import app_lifespan
+from wahoo_systm_mcp.server import create_server, mcp
+from wahoo_systm_mcp.server.lifecycle import StaticClient, app_lifespan
 from wahoo_systm_mcp.tools.calendar import (
     get_calendar,
     remove_workout,
@@ -35,6 +40,13 @@ from wahoo_systm_mcp.tools.profile import (
     get_rider_profile,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncGenerator
+
+    from fastmcp import FastMCP
+
+    from wahoo_systm_mcp.server import ClientSource
+
 # =============================================================================
 # Test Fixtures
 # =============================================================================
@@ -50,7 +62,7 @@ def mock_client() -> MagicMock:
 def mock_context(mock_client: MagicMock) -> MagicMock:
     """Create a mock Context with client in lifespan_context."""
     ctx = MagicMock()
-    ctx.lifespan_context = {"client": mock_client}
+    ctx.lifespan_context = {"clients": StaticClient(mock_client)}
     return ctx
 
 
@@ -283,6 +295,53 @@ class TestAppLifespan:
         with pytest.raises(KeyError):
             async with app_lifespan(MagicMock()):
                 pass
+
+    async def test_shares_one_signed_in_client(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("WAHOO_USERNAME", "rider@example.com")
+        monkeypatch.setenv("WAHOO_PASSWORD", "password")
+        client = MagicMock(authenticate=AsyncMock(), close=AsyncMock())
+
+        with patch("wahoo_systm_mcp.server.lifecycle.WahooClient", return_value=client):
+            async with app_lifespan(MagicMock()) as context:
+                assert await context["clients"].get() is client
+                assert await context["clients"].get() is client
+                client.close.assert_not_awaited()
+
+        client.authenticate.assert_awaited_once_with("rider@example.com", "password")
+        client.close.assert_awaited_once_with()
+
+
+class TestCreateServer:
+    """Tests for the create_server factory."""
+
+    async def test_registers_the_same_tools_as_the_default_server(self) -> None:
+        names = {tool.name for tool in await create_server().list_tools()}
+
+        assert names
+        assert names == {tool.name for tool in await mcp.list_tools()}
+
+    async def test_client_is_looked_up_for_each_request(self) -> None:
+        """A custom source can serve a different account on each tool call."""
+        alice = MagicMock(remove_workout=AsyncMock())
+        bob = MagicMock(remove_workout=AsyncMock())
+        source = MagicMock(get=AsyncMock(side_effect=[alice, bob]))
+
+        @asynccontextmanager
+        async def lifespan(_server: FastMCP) -> AsyncGenerator[dict[str, ClientSource], None]:
+            yield {"clients": source}
+
+        async with Client(create_server(lifespan=lifespan)) as session:
+            await session.call_tool("remove_workout", {"agenda_id": "a1"})
+            await session.call_tool("remove_workout", {"agenda_id": "b1"})
+
+        alice.remove_workout.assert_awaited_once_with("a1")
+        bob.remove_workout.assert_awaited_once_with("b1")
+
+    def test_passes_auth_to_the_server(self) -> None:
+        auth = StaticTokenVerifier({"token": {"client_id": "test", "scopes": []}})
+
+        assert create_server(auth=auth).auth is auth
+        assert create_server().auth is None
 
 
 # =============================================================================
